@@ -3,17 +3,17 @@
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from taskboard41_api.tasks.models import Task, TaskCreate
 from taskboard41_api.tasks.store import TaskStore
 
-_store = TaskStore()
 _log = structlog.get_logger(__name__)
 
 
-def get_task_store() -> TaskStore:
-    return _store
+def get_task_store(request: Request) -> TaskStore:
+    store: TaskStore = request.app.state.task_store
+    return store
 
 
 router = APIRouter(tags=["tasks"])

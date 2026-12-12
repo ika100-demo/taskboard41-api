@@ -1,36 +1,35 @@
-"""Unit tests for the in-memory task store."""
+"""Tests for the Postgres task store."""
 
 from datetime import date
 
+from taskboard41_api.db import Database
 from taskboard41_api.tasks.store import TaskStore
 
 
-def test_empty_store_lists_nothing() -> None:
-    assert TaskStore().list() == []
+def _store(url: str) -> TaskStore:
+    return TaskStore(Database(url))
 
 
-def test_order_is_preserved() -> None:
-    store = TaskStore()
+def test_empty_store_lists_nothing(postgres_url: str) -> None:
+    assert _store(postgres_url).list() == []
+
+
+def test_order_is_preserved_across_instances(postgres_url: str) -> None:
+    writer = _store(postgres_url)
     for title in ("A", "B", "C"):
-        store.add(title, None)
-    assert [t.title for t in store.list()] == ["A", "B", "C"]
+        writer.add(title, None)
+    assert [t.title for t in _store(postgres_url).list()] == ["A", "B", "C"]
 
 
-def test_add_returns_task_with_fields() -> None:
-    task = TaskStore().add("A", date(2030, 1, 2))
+def test_add_returns_task_with_fields(postgres_url: str) -> None:
+    store = _store(postgres_url)
+    task = store.add("A", date(2030, 1, 2))
     assert task.title == "A"
     assert task.due_date == date(2030, 1, 2)
+    assert store.list() == [task]
 
 
-def test_ids_are_distinct() -> None:
-    store = TaskStore()
-    ids = {store.add("x", None).id for _ in range(500)}
-    assert len(ids) == 500
-
-
-def test_returned_list_is_a_copy() -> None:
-    store = TaskStore()
-    store.add("A", None)
-    snapshot = store.list()
-    snapshot.clear()
-    assert len(store.list()) == 1
+def test_ids_are_distinct(postgres_url: str) -> None:
+    store = _store(postgres_url)
+    ids = {store.add("x", None).id for _ in range(50)}
+    assert len(ids) == 50

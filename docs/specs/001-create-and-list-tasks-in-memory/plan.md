@@ -17,6 +17,7 @@ tasks:
     covers: [AC-001.3, AC-001.7]
     parallel_safe: true
     depends_on: [t1]
+    done: true
   - id: t3
     title: Expose POST /tasks and GET /tasks and wire them into the app
     files: [src/taskboard41_api/tasks/api.py, src/taskboard41_api/tasks/__init__.py, src/taskboard41_api/main.py, tests/conftest.py]

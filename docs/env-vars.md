@@ -9,6 +9,12 @@ Configuration is read exclusively from environment variables. Defaults below are
 | `PORT` | `8080` | HTTP port the service listens on. |
 | `LOG_LEVEL` | `INFO` | Logging level. One of `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
 
+## Storage
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | _(none; required)_ | Postgres connection URL, provided by the system's `postgres` resource. The `PG*` variables are not read. Without it, task endpoints answer 503 and `/ready` fails. |
+
 ## Observability
 
 | Variable | Default | Description |

@@ -24,6 +24,7 @@ tasks:
     covers: [AC-002.5, AC-002.6]
     parallel_safe: true
     depends_on: [t1]
+    done: true
   - id: t4
     title: Store tasks in Postgres and build the app with create_app
     files: [src/taskboard41_api/tasks/store.py, src/taskboard41_api/tasks/api.py, src/taskboard41_api/tasks/__init__.py, src/taskboard41_api/main.py, tests/conftest.py, tests/test_task_store.py]

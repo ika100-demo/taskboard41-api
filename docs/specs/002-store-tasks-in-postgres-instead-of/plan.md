@@ -2,41 +2,37 @@
 spec_id: 002-store-tasks-in-postgres-instead-of
 shape: service-python
 spec_hash: dec20dd3a118
-summary: Persist tasks in Postgres via DATABASE_URL with self-created schema, 503 on outage and a database-backed readiness probe
+summary: Persist tasks in Postgres via DATABASE_URL with self-created schema, 503 on outage and a database-backed readiness
+  probe
 tasks:
-  - id: t1
-    title: Add psycopg and testcontainers dependencies
-    files: [pyproject.toml, uv.lock]
-    covers: []
-    parallel_safe: true
-    depends_on: []
-    done: true
-  - id: t3
-    title: Reject titles containing NUL in the request model
-    files: [src/taskboard41_api/tasks/models.py, tests/test_task_models.py]
-    covers: [AC-002.4]
-    parallel_safe: true
-    depends_on: []
-    done: true
-  - id: t2
-    title: Add Database connection helper with timeouts and StorageUnavailable
-    files: [src/taskboard41_api/db.py, tests/test_db.py, docs/env-vars.md]
-    covers: [AC-002.5, AC-002.6]
-    parallel_safe: true
-    depends_on: [t1]
-    done: true
-  - id: t4
-    title: Store tasks in Postgres and build the app with create_app
-    files: [src/taskboard41_api/tasks/store.py, src/taskboard41_api/tasks/api.py, src/taskboard41_api/tasks/__init__.py, src/taskboard41_api/main.py, tests/conftest.py, tests/test_task_store.py]
-    covers: [AC-002.1, AC-002.2, AC-002.3, AC-002.4, AC-002.6]
-    parallel_safe: false
-    depends_on: [t1, t2]
-  - id: t5
-    title: Answer 503 on storage outage and check the database in /ready
-    files: [src/taskboard41_api/main.py, tests/test_storage_outage.py]
-    covers: [AC-002.5, AC-002.6]
-    parallel_safe: false
-    depends_on: [t4]
+- id: t1
+  title: Add psycopg and testcontainers dependencies
+  files: [pyproject.toml, uv.lock]
+  covers: []
+  parallel_safe: true
+  depends_on: []
+  done: true
+- id: t3
+  title: Reject titles containing NUL in the request model
+  files: [src/taskboard41_api/tasks/models.py, tests/test_task_models.py]
+  covers: [AC-002.4]
+  parallel_safe: true
+  depends_on: []
+  done: true
+- id: t2
+  title: Add Database connection helper with timeouts and StorageUnavailable
+  files: [src/taskboard41_api/db.py, tests/test_db.py, docs/env-vars.md]
+  covers: [AC-002.5, AC-002.6]
+  parallel_safe: true
+  depends_on: [t1]
+  done: true
+- id: t5
+  title: Answer 503 on storage outage and check the database in /ready
+  files: [src/taskboard41_api/main.py, tests/test_storage_outage.py, src/taskboard41_api/tasks/store.py, src/taskboard41_api/tasks/api.py,
+    src/taskboard41_api/tasks/__init__.py, tests/conftest.py, tests/test_task_store.py]
+  covers: [AC-002.5, AC-002.6, AC-002.1, AC-002.2, AC-002.3, AC-002.4]
+  parallel_safe: false
+  depends_on: [t1, t2]
 ---
 
 # Plan — 002 Store tasks in Postgres instead of memory
@@ -85,7 +81,20 @@ See [design.md](design.md) for the decisions, signatures, test seams, contract a
 
 **Done when:** `devbox run test-fast` passes the new unit tests and `devbox run quality` is clean.
 
-## t4 — Store tasks in Postgres and build the app with create_app
+## t5 — Answer 503 on storage outage and check the database in /ready
+
+**Files:** src/taskboard41_api/main.py, tests/test_storage_outage.py, src/taskboard41_api/tasks/store.py, src/taskboard41_api/tasks/api.py, src/taskboard41_api/tasks/__init__.py, tests/conftest.py, tests/test_task_store.py
+**Covers:** AC-002.5, AC-002.6, AC-002.1, AC-002.2, AC-002.3, AC-002.4
+**Goal:** An unreachable database yields the contract's `503` answers within 5 seconds, and everything recovers by itself.
+
+**Implementation notes:**
+- In `create_app()`: `app.add_exception_handler(StorageUnavailable, ...)` returning `JSONResponse(status_code=503, content={"detail": "Task storage unavailable"})`.
+- `/ready`: call `request.app.state.task_store.ping()`; `200 {"status": "ready"}` on success, `503 {"status": "unavailable"}` on `StorageUnavailable`. `/health` stays database-free.
+- Unit tests in `tests/test_storage_outage.py`: with `DATABASE_URL` set to the refused URL from design.md, `create_app()` builds, `GET /tasks`, `POST /tasks` and `GET /ready` answer `503` with the documented bodies in under 5 s each, `GET /health` answers `200`.
+
+**Done when:** acceptance tests for AC-002.5 and AC-002.6 pass, and `devbox run ci` is green.
+
+**Merged from t4 — Store tasks in Postgres and build the app with create_app** (t4 acceptance tests for AC-002.5/6 fail only until t5 adds the 503 handler and /ready check; plan split was a mistake):
 
 **Files:** src/taskboard41_api/tasks/store.py, src/taskboard41_api/tasks/api.py, src/taskboard41_api/tasks/__init__.py, src/taskboard41_api/main.py, tests/conftest.py, tests/test_task_store.py
 **Covers:** AC-002.1, AC-002.2, AC-002.3, AC-002.4, AC-002.6
@@ -102,15 +111,3 @@ See [design.md](design.md) for the decisions, signatures, test seams, contract a
 
 **Done when:** acceptance tests for AC-002.1 to AC-002.4 and the spec 001 acceptance tests, `tests/test_contract.py` and `tests/test_health.py` pass against Postgres, and `devbox run quality` is clean.
 
-## t5 — Answer 503 on storage outage and check the database in /ready
-
-**Files:** src/taskboard41_api/main.py, tests/test_storage_outage.py
-**Covers:** AC-002.5, AC-002.6
-**Goal:** An unreachable database yields the contract's `503` answers within 5 seconds, and everything recovers by itself.
-
-**Implementation notes:**
-- In `create_app()`: `app.add_exception_handler(StorageUnavailable, ...)` returning `JSONResponse(status_code=503, content={"detail": "Task storage unavailable"})`.
-- `/ready`: call `request.app.state.task_store.ping()`; `200 {"status": "ready"}` on success, `503 {"status": "unavailable"}` on `StorageUnavailable`. `/health` stays database-free.
-- Unit tests in `tests/test_storage_outage.py`: with `DATABASE_URL` set to the refused URL from design.md, `create_app()` builds, `GET /tasks`, `POST /tasks` and `GET /ready` answer `503` with the documented bodies in under 5 s each, `GET /health` answers `200`.
-
-**Done when:** acceptance tests for AC-002.5 and AC-002.6 pass, and `devbox run ci` is green.

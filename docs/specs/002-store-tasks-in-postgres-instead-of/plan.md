@@ -10,6 +10,7 @@ tasks:
     covers: []
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t3
     title: Reject titles containing NUL in the request model
     files: [src/taskboard41_api/tasks/models.py, tests/test_task_models.py]

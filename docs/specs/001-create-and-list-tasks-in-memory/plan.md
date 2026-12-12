@@ -10,6 +10,7 @@ tasks:
     covers: [AC-001.1, AC-001.2, AC-001.4, AC-001.5, AC-001.6]
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t2
     title: Add thread-safe in-memory TaskStore
     files: [src/taskboard41_api/tasks/store.py, tests/test_task_store.py]

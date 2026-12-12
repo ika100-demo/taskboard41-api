@@ -1,7 +1,7 @@
 ---
 spec_id: 002-store-tasks-in-postgres-instead-of
 title: Store tasks in Postgres instead of memory
-status: approved
+status: building
 priority: P1
 shape: service-python
 parent: ika100-demo/taskboard41-gitops:001-persistent-tasks-in-postgres-viewed-and
@@ -172,3 +172,4 @@ override the contract fixtures in tests/conftest.py so tests/test_contract.py ru
 
 - 2026-12-12 created from the system plan, with its criteria (spec 147)
 - 2026-12-12 approved
+- 2026-12-12 building

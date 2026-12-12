@@ -9,8 +9,8 @@ from typing import Any
 import psycopg
 import structlog
 
-CONNECT_TIMEOUT_S = 4
-QUERY_TIMEOUT_MS = 4000
+CONNECT_TIMEOUT_S = 3
+QUERY_TIMEOUT_MS = 3000
 
 log = structlog.get_logger()
 

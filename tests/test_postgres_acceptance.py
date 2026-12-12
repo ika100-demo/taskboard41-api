@@ -122,38 +122,113 @@ def test_unreachable_database_503(monkeypatch: pytest.MonkeyPatch) -> None:  # A
         assert client.get("/health").status_code == 200
 
 
+def _shut(s: socket.socket) -> None:
+    """Wake threads blocked on the socket, then release it."""
+    for op in (lambda: s.shutdown(socket.SHUT_RDWR), s.close):
+        try:
+            op()
+        except OSError:
+            pass
+
+
+@pytest.fixture()
+def hanging_url() -> Iterator[str]:
+    """A listener that accepts TCP connections and never answers."""
+    server = socket.socket()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    server.listen(16)
+    server.settimeout(0.2)
+    port = server.getsockname()[1]
+    held: list[socket.socket] = []
+    stop = threading.Event()
+
+    def accept() -> None:
+        while not stop.is_set():
+            try:
+                conn, _ = server.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            held.append(conn)  # hold it open, never read or write
+
+    thread = threading.Thread(target=accept, daemon=True)
+    thread.start()
+    try:
+        yield f"postgresql://taskboard:unused@127.0.0.1:{port}/taskboard"
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+        for c in held:
+            _shut(c)
+        _shut(server)
+
+
+def test_hanging_database_503_within_5s(  # AC-002.5
+    hanging_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", hanging_url)
+    with TestClient(_new_app()) as client:
+        for call in (
+            lambda: client.get("/tasks"),
+            lambda: client.post("/tasks", json={"title": "hang"}),
+            lambda: client.get("/ready"),
+        ):
+            t0 = time.monotonic()
+            r = call()
+            assert time.monotonic() - t0 < 5
+            assert r.status_code == 503
+        assert client.get("/health").status_code == 200
+
+
 class _Proxy:
     """A TCP proxy to Postgres that the test can close and reopen."""
 
     def __init__(self, target: tuple[str, int]) -> None:
         self.target = target
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        self.port = probe.getsockname()[1]
-        probe.close()
         self._server: socket.socket | None = None
         self._conns: list[socket.socket] = []
+        self._lock = threading.Lock()
+        self._closed = True
+        # Bind once to reserve the port, then close: connections are refused
+        # until start() rebinds the same port with SO_REUSEADDR.
+        first = self._bind(0)
+        self.port: int = first.getsockname()[1]
+        first.close()
 
-    def start(self) -> None:
+    @staticmethod
+    def _bind(port: int) -> socket.socket:
         server = socket.socket()
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind(("127.0.0.1", self.port))
+        server.bind(("127.0.0.1", port))
         server.listen(16)
+        server.settimeout(0.2)  # accept wakes up to see the stop flag
+        return server
+
+    def start(self) -> None:
+        self._closed = False
+        server = self._bind(self.port)
         self._server = server
         threading.Thread(target=self._accept, args=(server,), daemon=True).start()
 
     def _accept(self, server: socket.socket) -> None:
-        while True:
+        while not self._closed and self._server is server:
             try:
                 client, _ = server.accept()
+            except TimeoutError:
+                continue
             except OSError:
                 return
             try:
                 upstream = socket.create_connection(self.target, timeout=5)
             except OSError:
-                client.close()
+                _shut(client)
                 continue
-            self._conns += [client, upstream]
+            upstream.settimeout(None)
+            client.settimeout(None)
+            with self._lock:
+                self._conns += [client, upstream]
             for src, dst in ((client, upstream), (upstream, client)):
                 threading.Thread(target=self._pump, args=(src, dst), daemon=True).start()
 
@@ -165,22 +240,19 @@ class _Proxy:
         except OSError:
             pass
         finally:
-            for s in (src, dst):
-                try:
-                    s.close()
-                except OSError:
-                    pass
+            _shut(src)
+            _shut(dst)
 
     def stop(self) -> None:
-        if self._server is not None:
-            self._server.close()
-            self._server = None
-        for s in self._conns:
-            try:
-                s.close()
-            except OSError:
-                pass
-        self._conns.clear()
+        self._closed = True
+        server, self._server = self._server, None
+        with self._lock:
+            conns, self._conns = self._conns, []
+        for s in conns:
+            _shut(s)  # shutdown wakes pump threads blocked in recv
+        if server is not None:
+            time.sleep(0.5)  # accept loop sees the flag within its timeout
+            _shut(server)
 
 
 @pytest.fixture()
@@ -226,10 +298,13 @@ def test_recovery_after_outage_while_running(  # AC-002.6
         before = _create(client, "before")
         proxy.stop()
         assert client.get("/tasks").status_code == 503
-        assert client.post("/tasks", json={"title": "lost"}).status_code == 503
+        lost = client.post("/tasks", json={"title": "lost"})  # AC-002.5
+        assert lost.status_code == 503
         assert client.get("/ready").status_code == 503
         assert client.get("/health").status_code == 200
         proxy.start()
         assert client.get("/ready").status_code == 200
         after = _create(client, "after")
         assert _list(client) == [before, after]
+    with TestClient(_new_app()) as other:  # second app on the real database
+        assert "lost" not in [t["title"] for t in _list(other)]

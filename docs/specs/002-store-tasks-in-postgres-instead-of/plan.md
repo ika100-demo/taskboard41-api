@@ -17,6 +17,7 @@ tasks:
     covers: [AC-002.4]
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t2
     title: Add Database connection helper with timeouts and StorageUnavailable
     files: [src/taskboard41_api/db.py, tests/test_db.py, docs/env-vars.md]

@@ -24,6 +24,14 @@ def test_blank_title_rejected(title: str) -> None:
         TaskCreate(title=title)
 
 
+def test_nul_in_title_rejected() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TaskCreate(title="a\x00b")
+    errors = exc_info.value.errors()
+    assert errors[0]["type"] == "value_error"
+    assert errors[0]["loc"] == ("title",)
+
+
 def test_title_kept_untrimmed() -> None:
     assert TaskCreate(title="  x ").title == "  x "
 

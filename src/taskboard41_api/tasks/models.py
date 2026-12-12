@@ -20,6 +20,8 @@ class TaskCreate(BaseModel):
     def _title_not_blank(cls, value: str) -> str:
         if value.strip() == "":
             raise ValueError("title must not be blank")
+        if "\x00" in value:
+            raise ValueError("title must not contain NUL characters")
         return value
 
     @field_validator("due_date", mode="before")
